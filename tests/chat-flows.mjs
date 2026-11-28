@@ -18,11 +18,47 @@ const ok = data => ({ status: 200, contentType: 'application/json', body: JSON.s
 let mode = 'stream';
 let imageMode = 'url';
 await page.route('**/__proxy/**', async route => {
-  const p = new URL(route.request().url()).pathname.replace(/^\/__proxy\/(site|model)/, '');
+  const p = new URL(route.request().url()).pathname.replace(/^\/__proxy\/(?:site|model|bearlab)(\/.*)?$/, '$1');
   if (p === '/api/v1/settings/public') return route.fulfill(ok({ site_name: 'Pp API' }));
   if (p === '/api/v1/model-plaza') return route.fulfill(ok({ groups: [] }));
   if (p === '/api/v1/auth/me') return route.fulfill(ok({ id: 1, email: 'test@example.test', balance: 3 }));
   if (p === '/api/v1/keys') return route.fulfill(ok({ items: [{ id: 1, name: '测试令牌', key: 'fake-key', status: 'active' }] }));
+  if (p === '/api/user/self/groups' || p === '/api/user/groups') {
+    return route.fulfill(ok({ default: { ratio: 1, desc: '测试分组' } }));
+  }
+  if (p === '/api/user/models') {
+    return route.fulfill(ok({ default: ['demo-model', 'gpt-image-2'] }));
+  }
+  if (p === '/api/pricing') {
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        pricing_version: 'chat-flow-fixture',
+        group_ratio: { default: 1 },
+        usable_group: { default: '测试分组' },
+        data: [
+          { model_name: 'demo-model', enable_groups: ['default'], context_length: 128000,
+            billing_expr: 'tier("base", p * 1 + c * 2)', quota_type: 0 },
+          { model_name: 'gpt-image-2', enable_groups: ['default'], quota_type: 1,
+            billing_expr: 'tier("base", fixed(0.01))' }
+        ]
+      })
+    });
+  }
+  if (p === '/api/token/' && route.request().method() === 'GET') {
+    return route.fulfill(ok({
+      items: [{
+        id: 1, name: '测试令牌', key: 'fake-key', status: 1,
+        remain_quota: 500000, unlimited_quota: false, group: 'default',
+        expired_time: -1
+      }],
+      total: 1,
+      page: 1,
+      page_size: 100
+    }));
+  }
   if (p === '/v1/models') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [{ id: 'demo-model' }, { id: 'gpt-image-2' }] }) });
   if (p === '/v1/images/generations') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
     data: [imageMode === 'base64' ? { b64_json: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' } : { url: base + '/img/pp-logo.jpg' }]

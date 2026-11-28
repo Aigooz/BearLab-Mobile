@@ -361,7 +361,7 @@
       var groupKey = key.group_id == null || key.group_id === '' ? null : String(key.group_id);
       var groupNameKey = String((key.group && key.group.name) || pick(key, 'group_name') || '').trim().toLowerCase();
       var models = C.plazaModels(global.S.plaza).filter(function (model) {
-        var sameGroup = groupKey !== null ? String(model.groupId || '') === groupKey :
+        var sameGroup = groupKey !== null ? String(model.groupId == null ? '' : model.groupId) === groupKey :
           !!groupNameKey && String(model.group || '').trim().toLowerCase() === groupNameKey;
         return sameGroup && !isImageModel(model.name) && (!model.mode || model.mode === 'token');
       }).filter(function (model, index, all) {
@@ -447,6 +447,10 @@
       function addResult(model, result) {
         var latency = { first: result.first, total: result.total };
         var levels = global.UsageAnalysis ? global.UsageAnalysis.latencyLevels(latency) : {};
+        var outputTps = result.state === 'complete' && !result.error && !result.cancelled &&
+          result.outputTokens > 0 && result.first != null && result.total != null && result.total > result.first
+          ? result.outputTokens / ((result.total - result.first) / 1000)
+          : null;
         var pending = result.state === 'running' || result.state === 'queued';
         var label = pending ? result.state === 'running' ? '测试中' : '准备发起' : result.error ? '失败' : result.cancelled ? '已停止' : !result.output ? '无文本输出' : '完成';
         var output = result.error || result.output || (pending ? '等待模型响应…' : result.cancelled ? '已取消' : '无文本输出');
@@ -459,7 +463,9 @@
             h('div', null, h('span', null, '缓存写入'), h('strong', null, metric(result.cacheWrite))),
             h('div', null, h('span', null, 'Token 合计'), h('strong', null, metric(result.totalTokens))),
             h('div', null, h('span', null, '首次输出 · 客户端'), h('strong', { class: 'latency-' + (levels.first || 'unknown') }, seconds(result.first))),
-            h('div', null, h('span', null, '总耗时 · 客户端'), h('strong', { class: 'latency-' + (levels.total || 'unknown') }, seconds(result.total)))
+            h('div', null, h('span', null, '总耗时 · 客户端'), h('strong', { class: 'latency-' + (levels.total || 'unknown') }, seconds(result.total))),
+            h('div', { class: 'chat-test-tps' }, h('span', null, '输出速率 · 客户端'),
+              h('strong', null, outputTps && isFinite(outputTps) ? outputTps.toFixed(1) + ' tok/s' : '—'))
           ),
           h('div', { class: 'chat-test-result-text' }, h('span', null, '输入'), h('p', null, result.prompt || '请用一句话回答：1+1 等于几？')),
           h('div', { class: 'chat-test-result-text' }, h('span', null, '输出'), h('p', null, output.slice(0, 1800) + (output.length > 1800 ? '…' : '')))
@@ -477,7 +483,8 @@
             results.innerHTML = '';
           }
           current.items.forEach(function (item, index) {
-            var signature = item.state + ':' + item.first + ':' + item.inputTokens + ':' + Math.floor((item.total || 0) / 250);
+            var signature = item.state + ':' + item.first + ':' + item.inputTokens + ':' + item.totalTokens + ':' +
+              Math.floor((item.total || 0) / 250);
             if (renderedStates[index] === signature) return;
             var previous = results.children[index];
             addResult(item.model, item);

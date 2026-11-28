@@ -1062,12 +1062,54 @@
     return new Date(seconds * 1000).toISOString();
   }
 
+  function logOther(item) {
+    var value = item && item.other;
+    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
+    if (typeof value === 'string' && value.trim()) {
+      try {
+        var parsed = JSON.parse(value);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          if (parsed.other && typeof parsed.other === 'object' && !Array.isArray(parsed.other)) {
+            return Object.assign({}, parsed, parsed.other);
+          }
+          return parsed;
+        }
+      } catch (e) {}
+    }
+    return {};
+  }
+
+  function logStatus(other) {
+    var stream = other && other.stream_status;
+    var status = String(stream && stream.status || '').trim().toLowerCase();
+    var reason = String(stream && stream.end_reason || '').trim().toLowerCase();
+    if (!status && !reason) return '';
+    if (/error|fail|timeout|abort|cancel/.test(status + ' ' + reason)) return 'error';
+    if (/success|complete|done|finish|ok|stop|end_turn/.test(status + ' ' + reason)) return 'success';
+    return status || 'unknown';
+  }
+
   function normalizeLog(raw) {
     var item = raw && typeof raw === 'object' ? raw : {};
+    var other = logOther(item);
     var prompt = finiteNumber(item.prompt_tokens, finiteNumber(item.input_tokens, 0));
     var completion = finiteNumber(item.completion_tokens, finiteNumber(item.output_tokens, 0));
     var tokens = prompt + completion;
     var cash = Number(item.quota || 0) / 500000;
+    var duration = finiteNumber(item.use_time, finiteNumber(item.duration, 0));
+    var durationMs = duration * 1000;
+    var firstTokenMs = finiteNumber(other.frt, finiteNumber(item.first_token_ms, finiteNumber(item.ttft_ms, null)));
+    var cacheRead = finiteNumber(item.cache_read_tokens,
+      finiteNumber(other.cache_tokens, finiteNumber(item.cache_tokens, 0)));
+    var cacheWrite = finiteNumber(item.cache_creation_tokens,
+      finiteNumber(other.cache_creation_tokens, finiteNumber(other.cache_write_tokens, 0)));
+    var streamStatus = logStatus(other);
+    var outputTps = null;
+    if (completion > 0 && firstTokenMs !== null && firstTokenMs >= 0 && durationMs > firstTokenMs &&
+        streamStatus !== 'error') {
+      outputTps = completion / ((durationMs - firstTokenMs) / 1000);
+      if (!isFinite(outputTps) || outputTps <= 0) outputTps = null;
+    }
     return Object.assign({}, item, {
       id: item.id,
       createdAt: Number(item.created_at || 0) * 1000,
@@ -1080,16 +1122,23 @@
       input_tokens: prompt,
       output_tokens: completion,
       total_tokens: tokens,
-      cache_creation_tokens: 0,
-      cache_read_tokens: 0,
+      cache_creation_tokens: cacheWrite,
+      cache_read_tokens: cacheRead,
+      cache_tokens: cacheRead,
+      first_token_ms: firstTokenMs,
+      ttft_ms: firstTokenMs,
+      output_tps: outputTps,
       quota: Number(item.quota || 0),
       cost: cash,
       actual_cost: cash,
       total_cost: cash,
-      duration: Number(item.use_time || 0),
-      duration_ms: Number(item.use_time || 0) * 1000,
-      use_time: Number(item.use_time || 0),
+      duration: duration,
+      duration_ms: durationMs,
+      use_time: duration,
       is_stream: item.is_stream === true,
+      stream: item.is_stream === true,
+      status: item.status != null ? item.status : streamStatus,
+      other: other,
       token_name: String(item.token_name || ''),
       group: String(item.group || ''),
       group_name: String(item.group || ''),
@@ -1166,6 +1215,198 @@
     return Object.keys(byDay).sort().map(function (key) { return byDay[key]; });
   }
 
+  function rankingNumber(value, fallback) {
+    var number = Number(value);
+    return isFinite(number) ? number : fallback === undefined ? 0 : fallback;
+  }
+
+  function normalizeRankingHistory(raw, vendorHistory) {
+    var source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    var points = Array.isArray(source.points) ? source.points : [];
+    var models = Array.isArray(source.models) ? source.models : [];
+    var vendors = Array.isArray(source.vendors) ? source.vendors : [];
+    return {
+      points: points.map(function (point) {
+        var item = point && typeof point === 'object' ? point : {};
+        return vendorHistory ? {
+          ts: rankingNumber(item.ts, null),
+          label: String(item.label || ''),
+          vendor: String(item.vendor || ''),
+          share: rankingNumber(item.share, null),
+          tokens: rankingNumber(item.tokens, null)
+        } : {
+          ts: rankingNumber(item.ts, null),
+          label: String(item.label || ''),
+          model: String(item.model || ''),
+          vendor: String(item.vendor || ''),
+          tokens: rankingNumber(item.tokens, 0)
+        };
+      }).filter(function (point) {
+        return (point.ts !== null || point.label) && (vendorHistory ? point.vendor : point.model);
+      }),
+      models: models.map(function (entry) {
+        var item = entry && typeof entry === 'object' ? entry : {};
+        return {
+          name: String(item.name || ''),
+          vendor: String(item.vendor || ''),
+          total: rankingNumber(item.total, 0),
+          share: rankingNumber(item.share, null)
+        };
+      }).filter(function (entry) { return entry.name; }),
+      vendors: vendors.map(function (entry) {
+        var item = entry && typeof entry === 'object' ? entry : {};
+        return {
+          name: String(item.name || ''),
+          total: rankingNumber(item.total, 0),
+          share: rankingNumber(item.share, null)
+        };
+      }).filter(function (entry) { return entry.name; }),
+      buckets: rankingNumber(source.buckets, 0)
+    };
+  }
+
+  function normalizeRankings(raw) {
+    var source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    function rows(name) {
+      return Array.isArray(source[name]) ? source[name].map(function (entry) {
+        return entry && typeof entry === 'object' ? Object.assign({}, entry) : null;
+      }).filter(Boolean) : [];
+    }
+    var models = rows('models').map(function (item) {
+      return {
+        rank: rankingNumber(item.rank, null),
+        previous_rank: rankingNumber(item.previous_rank, null),
+        model_name: String(item.model_name || ''),
+        vendor: String(item.vendor || ''),
+        vendor_icon: String(item.vendor_icon || ''),
+        category: String(item.category || ''),
+        total_tokens: rankingNumber(item.total_tokens, 0),
+        share: rankingNumber(item.share, null),
+        growth_pct: rankingNumber(item.growth_pct, null)
+      };
+    }).filter(function (item) { return item.model_name; });
+    var vendors = rows('vendors').map(function (item) {
+      return {
+        rank: rankingNumber(item.rank, null),
+        vendor: String(item.vendor || ''),
+        vendor_icon: String(item.vendor_icon || ''),
+        total_tokens: rankingNumber(item.total_tokens, 0),
+        share: rankingNumber(item.share, null),
+        growth_pct: rankingNumber(item.growth_pct, null),
+        models_count: rankingNumber(item.models_count, null),
+        top_model: String(item.top_model || '')
+      };
+    }).filter(function (item) { return item.vendor; });
+    function movers(name) {
+      return rows(name).map(function (item) {
+        return {
+          model_name: String(item.model_name || ''),
+          vendor: String(item.vendor || ''),
+          vendor_icon: String(item.vendor_icon || ''),
+          rank_delta: rankingNumber(item.rank_delta, 0),
+          current_rank: rankingNumber(item.current_rank, null),
+          growth_pct: rankingNumber(item.growth_pct, null)
+        };
+      }).filter(function (item) { return item.model_name; });
+    }
+    return {
+      models: models,
+      vendors: vendors,
+      top_movers: movers('top_movers'),
+      top_droppers: movers('top_droppers'),
+      model_history: normalizeRankingHistory(source.models_history, false),
+      vendor_history: normalizeRankingHistory(source.vendor_share_history, true),
+      fetchedAt: Date.now()
+    };
+  }
+
+  function normalizeMetricRate(value) {
+    var number = finiteNumber(value, null);
+    if (number === null) return null;
+    return Math.max(0, Math.min(100, number));
+  }
+
+  function normalizePerfSeries(raw) {
+    return (Array.isArray(raw) ? raw : []).map(function (entry) {
+      var item = entry && typeof entry === 'object' ? entry : {};
+      return {
+        ts: rankingNumber(item.ts, null),
+        ttft_ms: rankingNumber(item.avg_ttft_ms, null),
+        latency_ms: rankingNumber(item.avg_latency_ms, null),
+        success_rate: normalizeMetricRate(item.success_rate),
+        tps: rankingNumber(item.avg_tps, null)
+      };
+    }).filter(function (item) {
+      return item.ts !== null || item.ttft_ms !== null || item.latency_ms !== null ||
+        item.success_rate !== null || item.tps !== null;
+    });
+  }
+
+  function normalizePerfSummaryMetrics(raw) {
+    var source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    return {
+      latency_ms: rankingNumber(
+        source.avg_latency_ms != null ? source.avg_latency_ms : source.latency_ms, null),
+      success_rate: normalizeMetricRate(
+        source.success_rate != null ? source.success_rate : source.avg_success_rate),
+      tps: rankingNumber(source.avg_tps != null ? source.avg_tps : source.tps, null)
+    };
+  }
+
+  function normalizePerfSummary(raw) {
+    var source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    var models = (Array.isArray(source.models) ? source.models : []).map(function (entry) {
+      var item = entry && typeof entry === 'object' ? entry : {};
+      return {
+        model_name: String(item.model_name || ''),
+        latency_ms: rankingNumber(item.avg_latency_ms != null ? item.avg_latency_ms : item.latency_ms, null),
+        success_rate: normalizeMetricRate(item.success_rate != null ? item.success_rate : item.avg_success_rate),
+        tps: rankingNumber(item.avg_tps != null ? item.avg_tps : item.tps, null),
+        recent_success_series: Array.isArray(item.recent_success_series)
+          ? item.recent_success_series.map(function (point) {
+            var value = point && typeof point === 'object' ? point : { success_rate: point };
+            return {
+              ts: rankingNumber(value.ts, null),
+              success_rate: normalizeMetricRate(value.success_rate)
+            };
+          }).filter(function (point) {
+            return point.ts !== null || point.success_rate !== null;
+          }) : []
+      };
+    }).filter(function (item) { return item.model_name; });
+    return {
+      window_start: source.window_start || '',
+      window_end: source.window_end || '',
+      summary: normalizePerfSummaryMetrics(source.summary),
+      models: models,
+      fetchedAt: Date.now()
+    };
+  }
+
+  function normalizePerfMetrics(raw, fallbackModel) {
+    var source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    var groups = (Array.isArray(source.groups) ? source.groups : []).map(function (entry) {
+      var item = entry && typeof entry === 'object' ? entry : {};
+      return {
+        group: String(item.group || ''),
+        ttft_ms: rankingNumber(item.avg_ttft_ms, null),
+        latency_ms: rankingNumber(item.avg_latency_ms, null),
+        success_rate: normalizeMetricRate(item.success_rate),
+        tps: rankingNumber(item.avg_tps != null ? item.avg_tps : item.tps, null),
+        series: normalizePerfSeries(item.series)
+      };
+    }).filter(function (item) { return item.group; });
+    return {
+      model_name: String(source.model_name || fallbackModel || ''),
+      series_schema: source.series_schema || null,
+      summary: source.summary && typeof source.summary === 'object'
+        ? normalizePerfSummaryMetrics(source.summary) : null,
+      series: normalizePerfSeries(source.series),
+      groups: groups,
+      fetchedAt: Date.now()
+    };
+  }
+
   var agreementRequest = null, agreementConsent = U.store.get('bearlab_login_agreement_consent', '');
   function loginAgreement() {
     if (agreementRequest) return agreementRequest;
@@ -1228,6 +1469,43 @@
         return buildPlaza().then(function (value) { cache.plaza = { at: Date.now(), value: value }; return value; });
       }
       return cached('plaza', 10 * 60e3, buildPlaza);
+    },
+    rankings: function (period, force) {
+      period = ['today', 'week', 'month', 'year'].indexOf(period) >= 0 ? period : 'today';
+      var key = 'rankings:' + period;
+      if (force) delete cache[key];
+      return cached(key, 30 * 1000, function () {
+        return api('/rankings', { query: { period: period } }).then(normalizeRankings);
+      });
+    },
+    perfMetricsSummary: function (hours, force) {
+      hours = Number(hours);
+      if (!isFinite(hours) || hours <= 0) hours = 24;
+      hours = Math.max(1, Math.floor(hours));
+      var key = 'perf-metrics-summary:' + hours;
+      if (force) delete cache[key];
+      return cached(key, 30 * 1000, function () {
+        return api('/perf-metrics/summary', {
+          auth: false,
+          query: { hours: hours }
+        }).then(normalizePerfSummary);
+      });
+    },
+    perfMetrics: function (model, hours, group, force) {
+      model = String(model || '').trim();
+      if (!model) return Promise.reject(mkErr(0, 'MODEL_REQUIRED', '请选择要查看的模型'));
+      hours = Number(hours);
+      if (!isFinite(hours) || hours <= 0) hours = 24;
+      hours = Math.max(1, Math.floor(hours));
+      group = String(group || '').trim();
+      var key = 'perf-metrics:' + hours + ':' + model + ':' + group;
+      if (force) delete cache[key];
+      return cached(key, 30 * 1000, function () {
+        var query = { model: model, hours: hours };
+        if (group) query.group = group;
+        return api('/perf-metrics', { auth: false, query: query })
+          .then(function (value) { return normalizePerfMetrics(value, model); });
+      });
     },
     channelStatus: function () {
       return Api.plaza().catch(function () { return null; }).then(function (plaza) {

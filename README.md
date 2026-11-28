@@ -1,12 +1,13 @@
 # BearLab AI Mobile
 
-BearLab AI 的第三方 Android 和 iOS 客户端。应用使用原生容器和共享移动界面，不代表 BearLab AI 官方。当前版本为 `1.1.2`。
+BearLab AI 的第三方 Android 和 iOS 客户端。应用使用原生容器和共享移动界面，不代表 BearLab AI 官方。当前版本为 `1.1.3`。
 
 ## 功能
 
 - 仪表盘、四位小数余额、实时余额与并发，以及支持精确时间范围的用量分析；今日 Token 使用 M/B 单位时固定展示四位小数。
 - 模型广场与渠道状态，包含模型概览、名称/价格/上下文排序、双段价格、缓存价格、收藏和紧凑复制按钮；模型广场不显示厂商信息、最近使用和多余的详情占位，点击模型名称即可查看完整信息。
 - 模型状态使用红、黄、绿三种标记，每个模型均可直接复制名称；站内新增分组或渠道会自动发现并同步。
+- 平台数据页接入 BearLab 真实排行榜与性能观测，覆盖模型/厂商 Token 排行、趋势、升降榜、成功率、TTFT、延迟和 Tok/s；支持周期切换、自动刷新、模型搜索与分组详情。排行榜需要账号授权，匿名性能观测仍可查看。
 - 登录页可选择记住密码，按账号保存到 Android Keystore 加密存储或 iOS 钥匙串；会话失效时先刷新会话，必要时自动恢复登录。网络临时故障不会直接清除账号，两步验证仍需本人确认；主动退出或移除账号会清除该账号保存的密码。
 - 对话一键测试支持整个分组或单模型测试，所选模型全部同时发起，不设 4 路并发或分批队列；真实调用前说明费用、平台限流风险并要求二次确认，失败不重试。逐条显示输入/输出/缓存 Token、Token 合计、首字与实时总耗时。关闭测试窗口或切换页面后继续运行，测试图标用红点/绿点标记状态；切换账号、退出登录或令牌停用时停止。实际传输与接入并发仍受系统网络和服务器限制。
 - 对话输入区兼容键盘覆盖与窗口缩小两类布局；Android 使用原生 IME 可见状态，输入时隐藏底部导航，收起键盘后恢复。测试范围为当前令牌所属分组的可用文本模型，不自动测试图片、视频等非文本模型；计时来自客户端，上游未返回的用量显示为破折号。
@@ -51,15 +52,15 @@ npm test
 
 iOS/WebKit 布局专项回归可单独运行：`npm run test:ios-layout`。该检查覆盖模拟 iPhone/iPad 尺寸和安全区，不替代真机目测与触控测试。
 
-真实服务只读测试需要自行设置 `PP_TEST_EMAIL` 和 `PP_TEST_PASSWORD` 后运行 `npm run test:live`；不要把凭据提交到仓库。模拟数据测试不需要真实账号。`npm run test:legacy` 仅保留仍可维护的历史交互回归，默认 `npm test` 运行 BearLab 契约测试。
+真实服务只读测试需要自行设置 `PP_TEST_EMAIL` 和 `PP_TEST_PASSWORD` 后运行 `npm run test:live`；不要把凭据提交到仓库。模拟数据测试不需要真实账号。默认 `npm test` 运行 BearLab 契约测试，`npm run test:rankings` 用于排行榜专项回归。
 
 ## 构建与发布
 
-Android 需要 JDK 17 或 21、Android SDK 35 和 Gradle 8.9。在配置 SDK 后运行 `gradle assembleRelease`，产物为 `app/build/outputs/apk/release/BearLab-AI-release.apk`。本地构建沿用当前 debug 签名以兼容已安装版本；CI 通过 `BEARLAB_KEYSTORE_FILE`、`BEARLAB_KEYSTORE_PASSWORD`、`BEARLAB_KEY_ALIAS`、`BEARLAB_KEY_PASSWORD` 使用受保护的同一签名。更换签名会导致无法覆盖安装，用户需卸载重装并可能丢失本地数据。
+Android 需要 JDK 17 或 21、Android SDK 35 和 Gradle 8.9。在配置 SDK 后运行 `gradle assembleDebug` 生成可直接安装的调试包；发布包必须通过 `gradle assembleRelease` 并配置 `BEARLAB_KEYSTORE_FILE`、`BEARLAB_KEYSTORE_PASSWORD`、`BEARLAB_KEY_ALIAS`、`BEARLAB_KEY_PASSWORD`，否则构建会失败，避免把调试签名误当作正式更新。GitHub Actions 从受保护的 Secrets 注入同一签名；更换签名会导致无法覆盖安装，用户需卸载重装并可能丢失本地数据。
 
 iOS 需要 macOS、Xcode 16 或更新版本；打开 `ios/PpApiMobile.xcodeproj`，或手动运行 `Build iOS package` 工作流。工作流生成未签名 IPA，并构建和启动模拟器。签名分发需要相应 Apple 开发者配置。
 
-发布时递增 Android `versionCode`、`versionName` 与 iOS `CURRENT_PROJECT_VERSION`、`MARKETING_VERSION`，运行测试并检查签名。Android 工作流可由 `v*` 标签自动触发，也可在 Actions 中手动输入标签；它会运行测试、使用仓库 Secrets 签名、校验 APK 并创建含 SHA-256 的 GitHub Release。发布后可运行 `node tests/verify-release.mjs v1.1.2` 独立验证公网资产。若自行创建 Release，请同步资产名 `BearLab-AI-release.apk` 与 `BearLab-AI-iOS-unsigned.ipa`，并在分发前计算和公布 SHA-256。
+发布时递增 Android `versionCode`、`versionName` 与 iOS `CURRENT_PROJECT_VERSION`、`MARKETING_VERSION`，运行测试并检查签名。Android 工作流可由 `v*` 标签自动触发，也可在 Actions 中手动输入标签；它会运行测试、使用仓库 Secrets 签名、校验 APK 并创建含 SHA-256 的 GitHub Release。发布后可运行 `node tests/verify-release.mjs v1.1.3` 独立验证公网资产。若自行创建 Release，请同步资产名 `BearLab-AI-release.apk` 与 `BearLab-AI-iOS-unsigned.ipa`，并在分发前计算和公布 SHA-256。
 
 ## 数据与第三方组件
 

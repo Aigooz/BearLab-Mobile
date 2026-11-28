@@ -387,6 +387,12 @@
       class: 'home-platform-feature', type: 'button', 'aria-label': '查看渠道状态',
       onclick: function () { App.go('#/channel-status'); }
     }, featureHead('activity', '渠道状态'), channelValue, channelMeta);
+    var rankingsValue = h('strong', { class: 'home-platform-feature-value' }, '登录后查看');
+    var rankingsMeta = h('span', { class: 'home-platform-feature-meta' }, '模型与厂商 Token 排行');
+    var rankingsFeature = h('button', {
+      class: 'home-platform-feature', type: 'button', 'aria-label': '查看平台数据',
+      onclick: function () { App.go(user ? '#/rankings' : '#/login'); }
+    }, featureHead('chart', '平台数据'), rankingsValue, rankingsMeta);
 
     kids.push(h('section', { class: 'section home-platform-section' },
       h('div', { class: 'home-platform-head' },
@@ -396,7 +402,7 @@
         ),
         h('span', { class: 'home-platform-live' }, h('i', null), 'LIVE')
       ),
-      h('div', { class: 'home-platform-grid' }, usageFeature, plazaFeature, channelFeature)
+      h('div', { class: 'home-platform-grid' }, usageFeature, plazaFeature, channelFeature, rankingsFeature)
     ));
 
     var usageUpdatedAt = 0;
@@ -450,6 +456,20 @@
       channelMeta.textContent = '平均可用率 ' + summary.average.toFixed(1) + '%';
     }
 
+    function loadRankings() {
+      if (!user) return Promise.resolve();
+      return Api.rankings('today').then(function (result) {
+        if (!App.isPageRetained(page)) return;
+        var top = result.models && result.models[0];
+        rankingsValue.textContent = top ? U.tokens(top.total_tokens) + ' Tokens' : '暂无排行';
+        rankingsMeta.textContent = top ? '头部模型 ' + top.model_name : '今日模型排行';
+      }).catch(function () {
+        if (!App.isPageRetained(page)) return;
+        rankingsValue.textContent = '暂不可用';
+        rankingsMeta.textContent = '点击进入平台数据重试';
+      });
+    }
+
     function loadChannels() {
       return Api.channelStatus().then(function (data) {
         if (App.isPageRetained(page)) paintChannels(data);
@@ -478,10 +498,12 @@
     page.addEventListener('pp:page-activate', function () {
       loadUsage(false);
       loadChannels();
+      loadRankings();
     });
     page.addEventListener('pp:page-refresh', function () {
       loadUsage(true);
       loadChannels();
+      loadRankings();
     });
     page.addEventListener('pp:page-dispose', function () {
       global.removeEventListener('pp:live-refreshed', liveUpdated);
@@ -493,6 +515,7 @@
     global.addEventListener('pp:user-updated', userUpdated);
     loadUsage(false);
     loadChannels();
+    loadRankings();
 
     var annHost = h('div', { class: 'section' });
     kids.push(annHost);
@@ -871,6 +894,8 @@
     return h('div', { class: 'model-tabs', role: 'group', 'aria-label': '模型页面' },
       h('button', { class: active === 'plaza' ? 'active' : '', 'aria-current': active === 'plaza' ? 'page' : null,
         onclick: function () { App.go('#/plaza'); } }, '模型广场'),
+      h('button', { class: active === 'rankings' ? 'active' : '', 'aria-current': active === 'rankings' ? 'page' : null,
+        onclick: function () { App.go('#/rankings'); } }, '平台数据'),
       h('button', { class: active === 'status' ? 'active' : '', 'aria-current': active === 'status' ? 'page' : null,
         onclick: function () { App.go('#/channel-status'); } }, '渠道状态'));
   }

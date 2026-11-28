@@ -149,11 +149,13 @@
     if (!row) return null;
     var total = metricNumber(row, ['duration_ms', 'duration', 'latency_ms']);
     var first = metricNumber(row, ['first_token_ms', 'ttft_ms', 'first_byte_ms']);
-    var output = metricNumber(row, ['output_tokens']);
+    var output = metricNumber(row, ['output_tokens', 'completion_tokens']);
     if (total !== null && total < 0) total = null;
     if (first !== null && first < 0) first = null;
     var tps = metricNumber(row, ['output_tps', 'tps', 'tokens_per_second']);
-    if (tps === null && row.stream !== false && output !== null && first !== null && total !== null && total > first) {
+    var failed = recordStatus(row) === 'error';
+    if (tps === null && !failed && row.stream !== false && output !== null && output > 0 &&
+        first !== null && total !== null && total > first) {
       tps = output / ((total - first) / 1000);
     }
     if (total === null && first === null && !(tps > 0)) return null;

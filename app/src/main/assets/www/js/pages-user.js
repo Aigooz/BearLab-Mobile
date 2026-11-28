@@ -731,6 +731,9 @@
   function showUsageDetail(log) {
     var row = log || {};
     var status = usageStatus(row.status);
+    var analysis = global.UsageAnalysis;
+    var lat = analysis && analysis.latency ? analysis.latency(row) : null;
+    var levels = analysis && analysis.latencyLevels ? analysis.latencyLevels(lat) : {};
     var requestId = row.request_id;
     var totalTokens = row.total_tokens;
     if (totalTokens === undefined || totalTokens === null || totalTokens === '') {
@@ -752,7 +755,14 @@
         value('输出', row.output_tokens == null ? null : U.num(row.output_tokens)),
         value('总 Token', totalTokens == null ? null : U.num(totalTokens)),
         value('费用', usageAmount(row.cost)),
-        row.use_time == null ? null : value('耗时', String(row.use_time))));
+        row.cache_creation_tokens == null ? null : value('缓存写入', U.num(row.cache_creation_tokens)),
+        row.cache_read_tokens == null ? null : value('缓存读取', U.num(row.cache_read_tokens)),
+        lat && lat.first != null ? h('div', { class: 'usage-detail-latency latency-' + (levels.first || 'unknown') },
+          h('dt', null, 'TTFT · 服务端'), h('dd', null, analysis.ms(lat.first))) : null,
+        lat && lat.total != null ? h('div', { class: 'usage-detail-latency latency-' + (levels.total || 'unknown') },
+          h('dt', null, '总耗时 · 服务端'), h('dd', null, analysis.ms(lat.total))) : null,
+        lat && lat.tps ? h('div', { class: 'usage-detail-latency usage-tps' },
+          h('dt', null, 'Output TPS · 服务端'), h('dd', null, lat.tps.toFixed(1) + ' tok/s')) : null));
     if (requestId) body.appendChild(h('div', { class: 'usage-detail-id' },
       h('div', null, h('span', null, '请求 ID'), h('code', null, requestId)),
       h('button', { class: 'icon-btn', type: 'button', 'aria-label': '复制请求 ID', title: '复制请求 ID', html: U.ic('copy', 17),
@@ -995,6 +1005,7 @@
             h('span', null, '输入 ', h('b', null, token(input))), h('span', null, '输出 ', h('b', null, token(output))),
             h('span', { class: 'usage-token-total' }, '总计 ', h('b', null, token(total)))),
           lat ? h('span', { class: 'usage-latency-strip' },
+            lat.first != null ? h('span', { class: 'latency-' + (levels.first || 'unknown') }, '首字 ', h('b', null, analysis.ms(lat.first))) : null,
             lat.total != null ? h('span', { class: 'latency-' + (levels.total || 'unknown') }, '耗时 ', h('b', null, analysis.ms(lat.total))) : null,
             lat.tps ? h('span', { class: 'usage-tps' }, '输出 ', h('b', null, lat.tps.toFixed(1) + ' tok/s')) : null) : null);
       })));

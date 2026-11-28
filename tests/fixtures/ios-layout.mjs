@@ -123,7 +123,13 @@ export const logs = [
     is_stream: true,
     channel: 12,
     group: 'Codex Pro',
-    request_id: 'fixture-request-with-a-very-long-identifier-101'
+    request_id: 'fixture-request-with-a-very-long-identifier-101',
+    other: JSON.stringify({
+      frt: 800,
+      cache_tokens: 4096,
+      cache_creation_tokens: 512,
+      stream_status: { status: 'success', end_reason: 'stop' }
+    })
   },
   {
     id: 102,
@@ -146,6 +152,67 @@ export const usage = [
   { id: 2, model_name: secondModel, created_at: daySeconds, token_id: 7, channel_id: 18, token_used: 1234567, count: 456, quota: 250000, use_group: 'Codex Pro' },
   { id: 3, model_name: longModel, created_at: daySeconds - 86400, token_id: 8, channel_id: 12, token_used: 2222222, count: 321, quota: 500000, use_group: secondGroup }
 ];
+
+const rankings = {
+  models: [
+    { rank: 1, previous_rank: 2, model_name: longModel, vendor: 'Fixture vendor', vendor_icon: '', category: 'Reasoning',
+      total_tokens: 987654321, share: 39.7, growth_pct: 12.4 },
+    { rank: 2, previous_rank: 1, model_name: secondModel, vendor: 'Fixture vendor', vendor_icon: '', category: 'General',
+      total_tokens: 765432100, share: 30.8, growth_pct: -3.1 }
+  ],
+  vendors: [
+    { rank: 1, vendor: 'Fixture vendor', vendor_icon: '', total_tokens: 1753085421, share: 70.5, growth_pct: 5.2,
+      models_count: 2, top_model: longModel }
+  ],
+  top_movers: [
+    { model_name: longModel, vendor: 'Fixture vendor', vendor_icon: '', rank_delta: 1, current_rank: 1, growth_pct: 12.4 }
+  ],
+  top_droppers: [
+    { model_name: secondModel, vendor: 'Fixture vendor', vendor_icon: '', rank_delta: -1, current_rank: 2, growth_pct: -3.1 }
+  ],
+  models_history: {
+    buckets: 2,
+    models: [{ name: longModel, total: 987654321, share: 39.7 }, { name: secondModel, total: 765432100, share: 30.8 }],
+    points: [
+      { ts: nowSeconds - 7200, label: '08:00', model: longModel, vendor: 'Fixture vendor', tokens: 410000000 },
+      { ts: nowSeconds - 7200, label: '08:00', model: secondModel, vendor: 'Fixture vendor', tokens: 310000000 },
+      { ts: nowSeconds - 3600, label: '09:00', model: longModel, vendor: 'Fixture vendor', tokens: 480000000 },
+      { ts: nowSeconds - 3600, label: '09:00', model: secondModel, vendor: 'Fixture vendor', tokens: 355000000 }
+    ]
+  },
+  vendor_share_history: {
+    buckets: 2,
+    vendors: [{ name: 'Fixture vendor', total: 1753085421, share: 70.5 }],
+    points: [
+      { ts: nowSeconds - 7200, label: '08:00', vendor: 'Fixture vendor', share: 68.2, tokens: 720000000 },
+      { ts: nowSeconds - 3600, label: '09:00', vendor: 'Fixture vendor', share: 70.5, tokens: 835000000 }
+    ]
+  }
+};
+
+const perfSummary = {
+  window_start: new Date((nowSeconds - 86400) * 1000).toISOString(),
+  window_end: new Date(nowSeconds * 1000).toISOString(),
+  summary: { avg_latency_ms: 16969, success_rate: 60.46, avg_tps: 75.09 },
+  models: [
+    { model_name: longModel, avg_latency_ms: 4800, success_rate: 98.2, avg_tps: 44.8, recent_success_series: [1, 0, 1] },
+    { model_name: secondModel, avg_latency_ms: 7600, success_rate: 91.5, avg_tps: 39.1, recent_success_series: [1, 1, 1] }
+  ]
+};
+
+const perfDetail = {
+  model_name: longModel,
+  series_schema: 'v1',
+  summary: { avg_latency_ms: 4200, success_rate: 99.1, avg_tps: 56.4 },
+  series: [
+    { ts: nowSeconds - 1800, avg_ttft_ms: 5800, avg_latency_ms: 4800, success_rate: 99, avg_tps: 47.2 },
+    { ts: nowSeconds - 900, avg_ttft_ms: 4300, avg_latency_ms: 4100, success_rate: 100, avg_tps: 58.7 }
+  ],
+  groups: [
+    { group: 'Codex Pro', avg_ttft_ms: 5300, avg_latency_ms: 4500, success_rate: 99.4, avg_tps: 51.6,
+      series: [{ ts: nowSeconds - 900, avg_ttft_ms: 5300, avg_latency_ms: 4500, success_rate: 99.4, avg_tps: 51.6 }] }
+  ]
+};
 
 const ok = data => ({
   status: 200,
@@ -205,6 +272,9 @@ export async function mockIOSLayout(page) {
     if (path === '/api/log/self') {
       return route.fulfill(ok({ items: logs, page: 1, page_size: 20, total: logs.length }));
     }
+    if (path === '/api/rankings') return route.fulfill(ok(rankings));
+    if (path === '/api/perf-metrics/summary') return route.fulfill(ok(perfSummary));
+    if (path === '/api/perf-metrics') return route.fulfill(ok(perfDetail));
     if (path === '/api/log/self/stat') return route.fulfill(ok({ quota: 1000000, rpm: 12, tpm: 3456 }));
     if (path === '/api/data/self') return route.fulfill(ok(usage));
     if (path === '/api/user/topup/info') return route.fulfill(ok({

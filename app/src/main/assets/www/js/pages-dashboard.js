@@ -232,6 +232,7 @@
     if (['today', '7d', '30d', 'custom'].indexOf(rangeMode) < 0) rangeMode = '7d';
     var requestVersion = 0, summaryVersion = 0, platformVersion = 0, concurrencyVersion = 0, lastSummary = null;
     var lastChannels = null, lastPlaza = global.S.plaza || null, lastConcurrency = null;
+    var lastRankings = null, lastRankingsError = false;
     var appliedQuery = null, refreshedAt = Date.now(), refreshTimer = null;
     function current() { return Api.AUTH.matches(account) && App.isPageRetained(page); }
     var granularityControl = h('div', { class: 'seg dashboard-granularity', 'aria-label': '统计粒度' },
@@ -510,6 +511,18 @@
         featureHead('activity', '渠道状态'),
         h('strong', { class: 'home-platform-feature-value' }, channelValue),
         h('span', { class: 'home-platform-feature-meta' }, channelMeta));
+      var rankings = lastRankings || {};
+      var rankingLead = rankings.models && rankings.models[0];
+      var rankingsFeature = h('button', {
+        class: 'home-platform-feature dashboard-platform-feature',
+        type: 'button', 'aria-label': '查看平台数据',
+        onclick: function () { App.go('#/rankings'); }
+      },
+        featureHead('chart', '平台数据'),
+        h('strong', { class: 'home-platform-feature-value' },
+          rankingLead ? U.tokens(rankingLead.total_tokens) + ' Tokens' : (lastRankingsError ? '暂不可用' : '同步中')),
+        h('span', { class: 'home-platform-feature-meta' },
+          rankingLead ? '今日头部 · ' + rankingLead.model_name : '模型与厂商 Token 排行'));
       platformHost.innerHTML = '';
       platformHost.appendChild(h('section', { class: 'section home-platform-section dashboard-platform-section' },
         h('div', { class: 'home-platform-head' },
@@ -518,7 +531,7 @@
             h('h2', null, '平台用量')),
           h('span', { class: 'home-platform-live' }, h('i', null), 'LIVE')),
         h('div', { class: 'home-platform-grid dashboard-platforms' },
-          usageFeature, plazaFeature, channelFeature)));
+          usageFeature, plazaFeature, channelFeature, rankingsFeature)));
     }
 
     function renderModelPreview() {
@@ -543,11 +556,19 @@
       if (silent !== true) loading(platformHost);
       return Promise.all([
         Api.plaza().catch(function () { return lastPlaza || global.S.plaza || null; }),
-        Api.channelStatus().catch(function () { return null; })
+        Api.channelStatus().catch(function () { return null; }),
+        Api.rankings('today').catch(function () {
+          lastRankingsError = true;
+          return null;
+        })
       ]).then(function (values) {
         if (!current() || version !== platformVersion) return;
         lastPlaza = values[0] || lastPlaza;
         lastChannels = values[1] || lastChannels;
+        if (values[2]) {
+          lastRankings = values[2];
+          lastRankingsError = false;
+        }
         renderPlatforms();
         renderModelPreview();
       }).catch(function () {
@@ -732,9 +753,11 @@
               h('div', { class: 'dashboard-recent-info' }, h('strong', null, item.model || '请求'),
                 h('small', null, U.datetime(item.created_at)),
                 h('small', { class: 'recent-tokens' }, '↓' + token(tok.input) + ' ↑' + token(tok.output)),
-                lat && lat.total != null ? h('small', { class: 'recent-latency' },
-                  h('span', { class: 'latency-' + (latLevels.total || 'unknown') },
-                    '总耗时 ' + global.UsageAnalysis.ms(lat.total)),
+                lat && (lat.first != null || lat.total != null || lat.tps) ? h('small', { class: 'recent-latency' },
+                  lat.first != null ? h('span', { class: 'latency-' + (latLevels.first || 'unknown') },
+                    'TTFT ' + global.UsageAnalysis.ms(lat.first)) : null,
+                  lat.total != null ? h('span', { class: 'latency-' + (latLevels.total || 'unknown') },
+                    (lat.first != null ? ' · ' : '') + '耗时 ' + global.UsageAnalysis.ms(lat.total)) : null,
                   lat.tps ? h('span', { class: 'usage-tps' }, ' · ' + lat.tps.toFixed(1) + ' tok/s') : null) : null),
               h('div', { class: 'dashboard-recent-price' }, h('b', null, money(item.cost))));
           })) : h('div', { class: 'dashboard-empty' }, '所选时段暂无调用记录')));

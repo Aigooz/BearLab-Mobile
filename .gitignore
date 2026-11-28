@@ -17,4 +17,5 @@ _shot.mjs
 shot-*.png
 archive/
 .research/
+test-output/
 $null

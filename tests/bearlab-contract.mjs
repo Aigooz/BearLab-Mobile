@@ -84,6 +84,118 @@ const pricing = {
     }
   ]
 };
+const rankings = {
+  models: [
+    {
+      rank: 1,
+      previous_rank: 2,
+      model_name: 'gpt-6.1-sol',
+      vendor: 'Fixture',
+      vendor_icon: '',
+      category: 'Reasoning',
+      total_tokens: 987654321,
+      share: 39.7,
+      growth_pct: 12.4
+    },
+    {
+      rank: 2,
+      previous_rank: 1,
+      model_name: 'conditional-model',
+      vendor: 'Fixture',
+      vendor_icon: '',
+      category: 'General',
+      total_tokens: 765432100,
+      share: 30.8,
+      growth_pct: -3.1
+    }
+  ],
+  vendors: [
+    {
+      rank: 1,
+      vendor: 'Fixture',
+      vendor_icon: '',
+      total_tokens: 1753085421,
+      share: 70.5,
+      growth_pct: 5.2,
+      models_count: 2,
+      top_model: 'gpt-6.1-sol'
+    }
+  ],
+  top_movers: [
+    {
+      model_name: 'gpt-6.1-sol',
+      vendor: 'Fixture',
+      vendor_icon: '',
+      rank_delta: 1,
+      current_rank: 1,
+      growth_pct: 12.4
+    }
+  ],
+  top_droppers: [
+    {
+      model_name: 'conditional-model',
+      vendor: 'Fixture',
+      vendor_icon: '',
+      rank_delta: -1,
+      current_rank: 2,
+      growth_pct: -3.1
+    }
+  ],
+  models_history: {
+    buckets: 2,
+    models: [
+      { name: 'gpt-6.1-sol', total: 987654321, share: 39.7 },
+      { name: 'conditional-model', total: 765432100, share: 30.8 }
+    ],
+    points: [
+      { ts: 1764322800, label: '08:00', model: 'gpt-6.1-sol', vendor: 'Fixture', tokens: 410000000 },
+      { ts: 1764326400, label: '09:00', model: 'gpt-6.1-sol', vendor: 'Fixture', tokens: 480000000 }
+    ]
+  },
+  vendor_share_history: {
+    buckets: 2,
+    vendors: [{ name: 'Fixture', total: 1753085421, share: 70.5 }],
+    points: [
+      { ts: 1764322800, label: '08:00', vendor: 'Fixture', share: 68.2, tokens: 720000000 },
+      { ts: 1764326400, label: '09:00', vendor: 'Fixture', share: 70.5, tokens: 835000000 }
+    ]
+  }
+};
+const perfSummary = {
+  window_start: '2026-11-28T09:00:00Z',
+  window_end: '2026-11-29T09:00:00Z',
+  summary: { avg_latency_ms: 16969, success_rate: 60.46, avg_tps: 75.09 },
+  models: [
+    {
+      model_name: 'gpt-6.1-sol',
+      avg_latency_ms: 4800,
+      success_rate: 98.2,
+      avg_tps: 44.8,
+      recent_success_series: [1, 0, 1]
+    }
+  ]
+};
+const perfDetail = {
+  model_name: 'gpt-6.1-sol',
+  series_schema: 'v1',
+  summary: { avg_latency_ms: 4200, success_rate: 99.1, avg_tps: 56.4 },
+  series: [
+    { ts: 1764325500, avg_ttft_ms: 5800, avg_latency_ms: 4800, success_rate: 99, avg_tps: 47.2 },
+    { ts: 1764326400, avg_ttft_ms: 4300, avg_latency_ms: 4100, success_rate: 100, avg_tps: 58.7 }
+  ],
+  groups: [
+    {
+      group: 'auto',
+      avg_ttft_ms: 5300,
+      avg_latency_ms: 4500,
+      success_rate: 99.4,
+      avg_tps: 51.6,
+      series: [
+        { ts: 1764326400, avg_ttft_ms: 5300, avg_latency_ms: 4500, success_rate: 99.4, avg_tps: 51.6 }
+      ]
+    }
+  ]
+};
 
 await page.route('**/__proxy/bearlab/**', async route => {
   const request = route.request();
@@ -179,15 +291,25 @@ await page.route('**/__proxy/bearlab/**', async route => {
     return route.fulfill(envelope({
       items: [
         { id: 1, created_at: 1764326400, type: 2, model_name: 'gpt-6.1-sol', token_name: 'Fixture key', quota: 240,
-          prompt_tokens: 100, completion_tokens: 50, use_time: 3, channel: 12 },
+          prompt_tokens: 100, completion_tokens: 50, use_time: 3, channel: 12, is_stream: true,
+          other: JSON.stringify({
+            frt: 800,
+            cache_tokens: 4096,
+            cache_creation_tokens: 512,
+            stream_status: { status: 'success', end_reason: 'stop' }
+          }) },
         { id: 2, created_at: 1764326500, type: 5, model_name: 'input-output-model', token_name: 'Fixture key', quota: 120,
-          input_tokens: 20, output_tokens: 10, use_time: 1, channel: 13 }
+          input_tokens: 20, output_tokens: 10, use_time: 1, channel: 13,
+          other: JSON.stringify({ stream_status: { status: 'error', end_reason: 'timeout' } }) }
       ],
       page: 1,
       page_size: 20,
       total: 2
     }));
   }
+  if (path === '/api/rankings') return route.fulfill(envelope(rankings));
+  if (path === '/api/perf-metrics/summary') return route.fulfill(envelope(perfSummary));
+  if (path === '/api/perf-metrics') return route.fulfill(envelope(perfDetail));
   if (path === '/api/log/self/stat') {
     return route.fulfill(envelope({
       quota: 750000,
@@ -375,11 +497,52 @@ try {
   assert.equal(logs.items.length, 2);
   assert.equal(logs.items[0].input_tokens, 100);
   assert.equal(logs.items[0].output_tokens, 50);
+  assert.equal(logs.items[0].ttft_ms, 800);
+  assert.equal(logs.items[0].first_token_ms, 800);
+  assert.equal(logs.items[0].cache_read_tokens, 4096);
+  assert.equal(logs.items[0].cache_creation_tokens, 512);
+  assert.equal(logs.items[0].status, 'success');
+  assert.ok(Math.abs(logs.items[0].output_tps - 50 / 2.2) < 0.0001);
   assert.equal(logs.items[1].input_tokens, 20);
   assert.equal(logs.items[1].output_tokens, 10);
+  assert.equal(logs.items[1].output_tps, null);
+  assert.equal(logs.items[1].status, 'error');
   const logRequest = requests.filter(item => item.path === '/api/log/self').at(-1);
   assert.equal(logRequest.query.p, '1');
   assert.equal(logRequest.query.page_size, '20');
+
+  const outputRankings = await evaluate(() => Api.rankings('week', true));
+  assert.equal(outputRankings.models[0].model_name, 'gpt-6.1-sol');
+  assert.equal(outputRankings.models[0].share, 39.7);
+  assert.equal(outputRankings.vendors[0].top_model, 'gpt-6.1-sol');
+  assert.equal(outputRankings.top_movers[0].rank_delta, 1);
+  assert.equal(outputRankings.top_droppers[0].rank_delta, -1);
+  assert.equal(outputRankings.model_history.points.length, 2);
+  assert.equal(outputRankings.vendor_history.points.length, 2);
+  const rankingsRequest = requests.filter(item => item.path === '/api/rankings').at(-1);
+  assert.equal(rankingsRequest.query.period, 'week');
+  assert.equal(rankingsRequest.headers.authorization, 'Bearer ' + await evaluate(() => Api.AUTH.token()));
+
+  const performance = await evaluate(() => Api.perfMetricsSummary(24, true));
+  assert.equal(performance.summary.latency_ms, 16969);
+  assert.equal(performance.summary.success_rate, 60.46);
+  assert.equal(performance.summary.tps, 75.09);
+  assert.equal(performance.models[0].success_rate, 98.2);
+  const performanceRequest = requests.filter(item => item.path === '/api/perf-metrics/summary').at(-1);
+  assert.equal(performanceRequest.query.hours, '24');
+  assert.equal(performanceRequest.headers.authorization, undefined);
+
+  const detail = await evaluate(() => Api.perfMetrics('gpt-6.1-sol', 24, 'auto', true));
+  assert.equal(detail.summary.latency_ms, 4200);
+  assert.equal(detail.summary.success_rate, 99.1);
+  assert.equal(detail.series.at(-1).ttft_ms, 4300);
+  assert.equal(detail.groups[0].ttft_ms, 5300);
+  assert.equal(detail.groups[0].tps, 51.6);
+  const detailRequest = requests.filter(item => item.path === '/api/perf-metrics').at(-1);
+  assert.equal(detailRequest.query.model, 'gpt-6.1-sol');
+  assert.equal(detailRequest.query.hours, '24');
+  assert.equal(detailRequest.query.group, 'auto');
+  assert.equal(detailRequest.headers.authorization, undefined);
 
   const stats = await evaluate(() => Api.usageStats({ api_key_id: 7, period: 'today' }));
   assert.equal(stats.total_requests, 5);
@@ -468,7 +631,7 @@ try {
   assert.doesNotMatch(markup, /\bPp API\b/i);
   assert.deepEqual(errors, []);
 
-  console.log('BearLab contract: settings, auth, groups, pricing, keys, logs, usage, affiliate, browser SSE, payments and system token passed');
+  console.log('BearLab contract: settings, auth, groups, pricing, keys, logs and latency metrics, rankings, performance, usage, affiliate, browser SSE, payments and system token passed');
 } finally {
   await context.close();
   await browser.close();

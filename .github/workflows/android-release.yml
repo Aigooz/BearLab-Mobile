@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag, for example v1.1.2
+        description: Release tag, for example v1.1.3
         required: true
         type: string
 
@@ -74,6 +74,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: BearLab contract
         run: node tests/bearlab-contract.mjs
+      - name: BearLab rankings
+        run: node tests/rankings.mjs
       - name: Android layout
         env:
           PP_TEST_SCREENSHOTS: ${{ runner.temp }}/bearlab-layout
@@ -94,6 +96,10 @@ jobs:
           BEARLAB_KEY_PASSWORD: ${{ secrets.BEARLAB_KEY_PASSWORD }}
         run: |
           set -euo pipefail
+          test -n "${BEARLAB_KEYSTORE_PASSWORD:-}"
+          test -n "${BEARLAB_KEY_ALIAS:-}"
+          test -n "${BEARLAB_KEY_PASSWORD:-}"
+          test -n '${{ secrets.BEARLAB_KEYSTORE_BASE64 }}'
           printf '%s' '${{ secrets.BEARLAB_KEYSTORE_BASE64 }}' | base64 -d > "$BEARLAB_KEYSTORE_FILE"
           chmod 600 "$BEARLAB_KEYSTORE_FILE"
           gradle --no-daemon --stacktrace :app:assembleRelease
@@ -112,6 +118,9 @@ jobs:
           cat >> "$notes" <<EOF
 
           - Independent AI BearLab package identity for side-by-side PP installation
+          - BearLab rankings with model/vendor usage, movers and stacking trends
+          - Live model performance with TTFT, latency, success rate and Output TPS
+          - Per-request TTFT, cache tokens and Output TPS in usage analytics
           - BearLab platform usage, model plaza and channel availability
           - PP-style account dashboard with live usage, quality and concurrency
           - Bear announcements, model preview and complete usage analytics

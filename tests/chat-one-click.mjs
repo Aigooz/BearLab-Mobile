@@ -45,7 +45,7 @@ async function run(engine, name) {
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/__proxy/**', async route => {
       const url = new URL(route.request().url());
-      const path = url.pathname.replace(/^\/__proxy\/(site|model)/, '');
+      const path = url.pathname.replace(/^\/__proxy\/(?:site|model|bearlab)(\/.*)?$/, '$1');
       if (path === '/api/v1/settings/public') return route.fulfill(ok({ site_name: 'Pp API' }));
       if (path === '/api/v1/model-plaza') return route.fulfill(ok({ groups: [{
         id: 4, name: '测试分组', models: expandedGroup ? expandedModels.map(name => ({
@@ -57,7 +57,46 @@ async function run(engine, name) {
         ]
       }] }));
       if (path === '/api/v1/auth/me') return route.fulfill(ok({ id: 1, email: 'test@example.test', balance: 10 }));
-      if (path === '/api/v1/keys') return route.fulfill(ok({ items: noKeys ? [] : [{ id: 7, name: '测试令牌', key: 'test-key', status: 'active', group_id: 4, group_name: '测试分组' }] }));
+      if (path === '/api/user/self/groups' || path === '/api/user/groups') {
+        return route.fulfill(ok({ default: { ratio: 1, desc: '测试分组' } }));
+      }
+      if (path === '/api/user/models') {
+        return route.fulfill(ok({
+          default: expandedGroup ? expandedModels : ['test-alpha', 'test-beta', 'image-model']
+        }));
+      }
+      if (path === '/api/pricing') {
+        return route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          body: JSON.stringify({
+            success: true,
+            pricing_version: 'chat-test-fixture',
+            group_ratio: { default: 1 },
+            usable_group: { default: '测试分组' },
+            data: (expandedGroup ? expandedModels : ['test-alpha', 'test-beta', 'image-model']).map(name => ({
+              model_name: name,
+              enable_groups: ['default'],
+              context_length: 128000,
+              billing_expr: /image/i.test(name) ? 'tier("base", fixed(0.01))' : 'tier("base", p * 1 + c * 2)',
+              quota_type: /image/i.test(name) ? 1 : 0
+            }))
+          })
+        });
+      }
+      if (path === '/api/token/' && route.request().method() === 'GET') {
+        const payload = noKeys ? { items: [], total: 0, page: 1, page_size: 100 } : {
+          items: [{
+            id: 7, name: '测试令牌', key: 'test-key', status: 1,
+            remain_quota: 500000, unlimited_quota: false, group: 'default',
+            expired_time: -1
+          }],
+          total: 1,
+          page: 1,
+          page_size: 100
+        };
+        return route.fulfill(ok(payload));
+      }
       if (path === '/v1/models') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: (expandedGroup ? expandedModels : ['test-alpha', 'test-beta']).map(id => ({ id })) }) });
       if (path === '/v1/chat/completions') {
         const payload = route.request().postDataJSON();
@@ -80,6 +119,7 @@ async function run(engine, name) {
 
     await page.goto(base + '/#/chat', { waitUntil: 'domcontentloaded', timeout: 60000 });
     await page.locator('.chat-toolbar').waitFor();
+    await page.waitForFunction(() => document.querySelector('.chat-toolbar .chip:nth-child(2) span')?.textContent.includes('测试令牌'));
     await page.getByRole('button', { name: '一键测试' }).click();
     await page.getByText('测试会产生实际费用').waitFor();
     assert.equal(await page.locator('.chat-test-stop').isVisible(), false);
@@ -106,6 +146,7 @@ async function run(engine, name) {
     assert.equal(await result.locator('.chat-test-metrics > div').nth(2).innerText(), '缓存读取\n3');
     assert.equal(await result.locator('.chat-test-metrics > div').nth(3).innerText(), '缓存写入\n1');
     assert.match(await result.innerText(), /首次输出 · 客户端[\s\S]*总耗时 · 客户端/);
+    assert.match(await result.locator('.chat-test-metrics > div').nth(7).innerText(), /^输出速率 · 客户端\n(?:[\d.]+ tok\/s|—)$/);
     assert.match(await result.innerText(), /回答 42/);
     for (const width of [320, 390, 768]) {
       await page.setViewportSize({ width, height: 844 });
@@ -186,6 +227,7 @@ async function run(engine, name) {
     assert.equal(calls.length, 4);
     assert.equal(await page.locator('.chat-test-result').last().locator('.chat-test-metrics > div').nth(0).innerText(), '输入 Token\n—');
     assert.equal(await page.locator('.chat-test-result').last().locator('.chat-test-metrics > div').nth(5).innerText(), '首次输出 · 客户端\n—');
+    assert.equal(await page.locator('.chat-test-result').last().locator('.chat-test-metrics > div').nth(7).innerText(), '输出速率 · 客户端\n—');
     assert.equal(await page.locator('.chat-test-result').last().locator('.badge').innerText(), '无文本输出');
 
     omitUsage = false; omitContent = false; anthropicUsage = true; delayGroup = false;
@@ -195,6 +237,7 @@ async function run(engine, name) {
     assert.equal(calls.length, 5);
     assert.equal(await page.locator('.chat-test-result .chat-test-metrics > div').nth(3).innerText(), '缓存写入\n3');
     assert.equal(await page.locator('.chat-test-result .chat-test-metrics > div').nth(4).innerText(), 'Token 合计\n18');
+    assert.match(await page.locator('.chat-test-result .chat-test-metrics > div').nth(7).innerText(), /^输出速率 · 客户端\n(?:[\d.]+ tok\/s|—)$/);
 
     failRequest = true;
     await page.getByRole('button', { name: '开始测试 1 个模型' }).click();
@@ -228,6 +271,7 @@ async function run(engine, name) {
     for (const article of await page.locator('.chat-test-result').all()) {
       assert.doesNotMatch(await article.locator('.chat-test-metrics > div').nth(5).innerText(), /—/);
       assert.doesNotMatch(await article.locator('.chat-test-metrics > div').nth(6).innerText(), /—/);
+      assert.match(await article.locator('.chat-test-metrics > div').nth(7).innerText(), /^输出速率 · 客户端\n(?:[\d.]+ tok\/s|—)$/);
     }
     await page.locator('.sheet').getByRole('button', { name: '关闭', exact: true }).click();
     await page.evaluate(() => App.go('#/home'));
@@ -239,7 +283,7 @@ async function run(engine, name) {
 
     expandedGroup = true;
     await page.evaluate(names => {
-      S.plaza = { groups: [{ id: 4, name: '测试分组', models: names.map(name => ({
+      S.plaza = { groups: [{ id: 0, name: 'default', models: names.map(name => ({
         name, pricing: { billing_mode: 'token', input_price: 1, output_price: 2 }
       })) }] };
     }, expandedModels);
@@ -278,6 +322,7 @@ async function run(engine, name) {
       assert.equal(await article.locator('.badge').innerText(), '完成');
       assert.doesNotMatch(await article.locator('.chat-test-metrics > div').nth(5).innerText(), /—/);
       assert.doesNotMatch(await article.locator('.chat-test-metrics > div').nth(6).innerText(), /—/);
+      assert.match(await article.locator('.chat-test-metrics > div').nth(7).innerText(), /^输出速率 · 客户端\n(?:[\d.]+ tok\/s|—)$/);
     }
     assert.equal(calls.length, beforeFullGroup + 12, 'navigation must not duplicate any of the 12 calls');
     assert.equal(await page.locator('.chat-test-trigger').getAttribute('data-test-state'), 'complete');

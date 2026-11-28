@@ -154,7 +154,7 @@ try {
   });
   await mockIOSLayout(page);
   await page.goto(base + '/#/home', { waitUntil: 'domcontentloaded' });
-  await page.locator('.hero').waitFor();
+  await page.locator('.dashboard-overview').waitFor();
   await page.evaluate(async user => {
     await Api.AUTH.commit({ access_token: 'mock-second', user: { ...user, id: 20, email: 'second-long-account@example.test' } }, 'second-long-account@example.test');
     await Api.AUTH.commit({ access_token: 'mock-layout-access', user }, user.email);
@@ -171,7 +171,7 @@ try {
     for (const theme of themes) {
       await page.evaluate(theme => AppTheme.set(theme, true), theme);
       const id = `${size.width}x${size.height}-${theme}`;
-      for (const route of ['home', 'dashboard', 'plaza', 'channel-status', 'keys', 'usage', 'purchase', 'subscriptions', 'orders', 'me', 'accounts', 'profile', 'redeem', 'affiliate', 'announcements', 'announcements/7', 'about']) {
+      for (const route of ['home', 'dashboard', 'plaza', 'rankings', 'channel-status', 'keys', 'usage', 'purchase', 'subscriptions', 'orders', 'me', 'accounts', 'profile', 'redeem', 'affiliate', 'announcements', 'announcements/7', 'about']) {
         await page.evaluate(route => { U.closeOverlay(); App.go('#/' + route); }, route);
         await page.waitForFunction(route => location.hash === '#/' + route, route);
         await page.waitForTimeout(250);
@@ -194,12 +194,20 @@ try {
           await page.getByText('公开可用率', { exact: false }).first().waitFor();
           await inspect(page, `${id}-channel-availability`);
         }
+        if (route === 'rankings') {
+          await page.locator('.rankings-summary').waitFor();
+          await page.locator('.rankings-perf-row').first().waitFor();
+          const perfRow = page.locator('.rankings-perf-row').first();
+          await activate(perfRow);
+          await page.locator('.rankings-perf-detail').waitFor();
+          await inspect(page, `${id}-rankings-detail`);
+        }
         if (route === 'keys') {
           await activate(page.locator('.keycard-name').first());
           await inspect(page, `${id}-key-detail`);
           await page.evaluate(() => U.closeOverlay());
         }
-        if (['home', 'dashboard', 'plaza', 'channel-status', 'usage', 'purchase', 'profile', 'me', 'redeem'].includes(route)) {
+        if (['home', 'dashboard', 'plaza', 'rankings', 'channel-status', 'usage', 'purchase', 'profile', 'me', 'redeem'].includes(route)) {
           await page.locator('main').evaluate(node => { node.scrollTop = node.scrollHeight; });
           await inspect(page, `${id}-${route}-bottom`);
         }

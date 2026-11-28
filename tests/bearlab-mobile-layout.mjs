@@ -65,6 +65,16 @@ try {
       reducedMotion: 'reduce'
     });
     const page = await context.newPage();
+    await context.addInitScript(() => {
+      window.Native = {
+        secureMode: () => 'sync',
+        secureGet: () => sessionStorage.getItem('mobile-layout-vault') || '',
+        secureSet: value => {
+          sessionStorage.setItem('mobile-layout-vault', value);
+          return true;
+        }
+      };
+    });
     page.on('pageerror', error => errors.push(`${viewport.width}: ${error.message}`));
     page.on('console', message => {
       if (message.type() === 'error') errors.push(`${viewport.width}: console: ${message.text()}`);
@@ -94,7 +104,8 @@ try {
     await page.getByRole('button', { name: '查看渠道状态' }).waitFor();
     await page.getByText('模型速览', { exact: true }).waitFor();
     await page.getByText('Bear 公告', { exact: true }).waitFor();
-    assert.equal(await page.locator('.dashboard-platform-feature').count(), 3);
+    await page.getByRole('button', { name: '查看平台数据' }).waitFor();
+    assert.equal(await page.locator('.dashboard-platform-feature').count(), 4);
     const platformValues = await page.evaluate(() => Array.from(
       document.querySelectorAll('.home-platform-usage-metric b'),
       node => node.textContent.trim()
@@ -125,6 +136,8 @@ try {
     const homeBottom = await inspect(page, `${viewport.width}-home-bottom`);
     assert.match(homeBottom.text, /最近调用/);
     assert.match(homeBottom.text, /快捷操作/);
+    assert.match(homeBottom.text, /TTFT/);
+    assert.match(homeBottom.text, /tok\/s/);
     await page.evaluate(() => { document.querySelector('main').scrollTop = 0; });
 
     await page.getByRole('button', { name: '查看平台用量' }).click();
@@ -138,9 +151,27 @@ try {
     await page.getByText('账户概览').waitFor();
     await page.getByRole('button', { name: '查看渠道状态' }).click();
     await page.locator('.channel-item').first().waitFor();
+    await page.evaluate(() => App.go('#/home', true));
+    await page.getByRole('button', { name: '查看平台数据' }).click();
+    await page.locator('.rankings-summary').waitFor();
+    await page.locator('.rankings-rank-row').first().waitFor();
+    await page.locator('.rankings-perf-row').first().waitFor();
+    const rankings = await page.locator('.rankings-page').innerText();
+    assert.match(rankings, /模型排行/);
+    assert.match(rankings, /厂商排行/);
+    assert.match(rankings, /平台性能/);
+    assert.match(rankings, /TTFT、延迟、成功率与 Output TPS/);
+    assert.match(rankings, /75\.1 tok\/s/);
+    await page.locator('.rankings-perf-row').first().click();
+    await page.locator('.rankings-perf-detail').waitFor();
+    const perfDetail = await page.locator('.rankings-perf-detail').innerText();
+    assert.match(perfDetail, /TTFT/);
+    assert.match(perfDetail, /Output TPS/);
+    assert.match(perfDetail, /4\.30 s/);
 
     const routes = [
       ['plaza', '.plaza-group'],
+      ['rankings', '.rankings-rank-row'],
       ['channel-status', '.channel-item'],
       ['keys', '.keycard'],
       ['usage', '.usage-summary'],
@@ -173,6 +204,16 @@ try {
         const panel = await page.locator('.channel-page').innerText();
         assert.match(panel, /公开可用率/);
         assert.doesNotMatch(panel, /平均响应|最近探测记录/);
+      }
+      if (route === 'usage') {
+        await page.locator('.usage-log-item').first().click();
+        await page.getByRole('heading', { name: '调用详情' }).waitFor();
+        const detail = await page.locator('.usage-detail').innerText();
+        assert.match(detail, /TTFT · 服务端/);
+        assert.match(detail, /Output TPS · 服务端/);
+        assert.match(detail, /tok\/s/);
+        await inspect(page, `${viewport.width}-usage-detail`);
+        await page.evaluate(() => U.closeOverlay());
       }
     }
     await context.close();
